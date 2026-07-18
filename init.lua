@@ -1,0 +1,110 @@
+local engine = rawget(_G, "core")
+local mod_path = engine.get_modpath("easier")
+
+local function load_module(relative_path)
+    return dofile(mod_path .. "/" .. relative_path)
+end
+
+local diagnostics = load_module("lib/internal/diagnostics.lua")()
+local validation = load_module("lib/internal/validation.lua")(diagnostics)
+local capabilities = load_module("lib/internal/capabilities.lua")(
+    engine,
+    diagnostics
+)
+local read_only = load_module("lib/internal/read_only.lua")(diagnostics)
+local definition_copy = load_module("lib/internal/definition_copy.lua")
+local player_lifecycle = load_module("lib/internal/player_lifecycle.lua")(engine)
+local player_profile_definition = load_module(
+    "lib/physics/player_profile_definition.lua"
+)(diagnostics)
+local player_profile_runtime = load_module(
+    "lib/physics/player_profile_runtime.lua"
+)(
+    engine,
+    player_profile_definition,
+    player_lifecycle
+)
+local player_profile_registry = load_module(
+    "lib/physics/player_profile_registry.lua"
+)(
+    engine,
+    diagnostics,
+    player_profile_definition,
+    player_profile_runtime,
+    read_only
+)
+local node_definition = load_module("lib/content/node_definition.lua")(
+    diagnostics,
+    definition_copy
+)
+local node_registry = load_module("lib/content/node_registry.lua")(
+    engine,
+    diagnostics,
+    node_definition
+)
+local session_data = load_module("lib/ui/session_data.lua")
+local view_factory = load_module("lib/ui/view_factory.lua")(diagnostics)
+local formspec_compiler = load_module("lib/ui/formspec_compiler.lua")(engine)
+local screen_definition = load_module("lib/ui/screen_definition.lua")(
+    diagnostics
+)
+local session_router = load_module("lib/ui/session_router.lua")(
+    engine,
+    session_data,
+    read_only,
+    player_lifecycle
+)
+local screen_registry = load_module("lib/ui/screen_registry.lua")(
+    engine,
+    diagnostics,
+    session_data,
+    view_factory,
+    formspec_compiler,
+    screen_definition,
+    session_router,
+    read_only
+)
+local state_shape = load_module("lib/internal/state_shape.lua")
+local state_codec = load_module("lib/internal/state_codec.lua")(state_shape)
+local access_policy = load_module("lib/world/access_policy.lua")(engine)
+local node_state_store = load_module("lib/world/node_state_store.lua")(
+    engine,
+    state_codec
+)
+local crate_definition = load_module("lib/content/crate_definition.lua")(
+    diagnostics,
+    node_definition
+)
+local crate_runtime = load_module("lib/content/crate_runtime.lua")(
+    engine,
+    access_policy,
+    node_state_store
+)
+local crate_registry = load_module("lib/content/crate_registry.lua")(
+    engine,
+    diagnostics,
+    crate_definition,
+    node_registry,
+    screen_registry,
+    crate_runtime
+)
+local context_factory = load_module("lib/api/context.lua")(
+    node_registry,
+    screen_registry,
+    crate_registry,
+    player_profile_registry
+)
+local context_registry = load_module("lib/foundation/context_registry.lua")(
+    engine,
+    diagnostics,
+    validation,
+    capabilities,
+    read_only,
+    context_factory
+)
+local foundation = load_module("lib/api/foundation.lua")(
+    context_registry,
+    read_only
+)
+
+rawset(_G, "easier", foundation)

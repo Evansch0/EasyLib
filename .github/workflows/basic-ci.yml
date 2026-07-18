@@ -1,0 +1,43 @@
+name: Basic CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - init.lua
+      - "lib/**/*.lua"
+      - mod.conf
+      - .github/workflows/basic-ci.yml
+  pull_request:
+    paths:
+      - init.lua
+      - "lib/**/*.lua"
+      - mod.conf
+      - .github/workflows/basic-ci.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basic-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lua-syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out the library
+        uses: actions/checkout@v4
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends lua5.1
+
+      - name: Parse shipped Lua
+        run: |
+          find init.lua lib -type f -name '*.lua' -print0 |
+            xargs -0 -n1 luac5.1 -p

@@ -1,0 +1,19 @@
+# Public repository allowlist. Everything is private unless re-included below.
+/*
+
+!/.gitignore
+
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/basic-ci.yml
+
+!/EasyLib.png
+!/LICENSE
+!/README.md
+!/init.lua
+!/mod.conf
+
+!/lib/
+!/lib/**
