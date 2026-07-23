@@ -67,6 +67,7 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
     end
 
     local function create_instance(owner, entity_name, definition, object)
+        local persistence = definition.persistence_adapter
         return {
             active = true,
             definition = definition,
@@ -74,19 +75,18 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
             object = object,
             owner = owner,
             fixed_accumulator = 0,
+            last_serialized = persistence and
+                persistence:initial_serialized() or nil,
             pending_movement = collision_snapshot.empty(false),
+            persistence = persistence,
+            persistence_locked = false,
             reported = false,
             state = definition.initial_state,
             state_elapsed = 0,
         }
     end
 
-    local function activate_instance(instance, staticdata)
-        if staticdata ~= nil and staticdata ~= "" then
-            disable(instance, "activate", "unexpected_staticdata")
-            return
-        end
-
+    local function apply_initial_motion(instance)
         local acceleration = read_vector(instance.object, "get_acceleration")
         local velocity = read_vector(instance.object, "get_velocity")
         if not acceleration or not velocity then
@@ -115,6 +115,69 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
         ) then
             disable(instance, "activate", "motion_write_failure")
         end
+    end
+
+    local function activation_time_is_valid(dtime_s)
+        return type(dtime_s) == "number" and
+            dtime_s == dtime_s and
+            dtime_s ~= math.huge and
+            dtime_s ~= -math.huge and
+            dtime_s >= 0
+    end
+
+    local function activate_instance(instance, staticdata, dtime_s)
+        if instance.persistence == nil then
+            if staticdata ~= nil and staticdata ~= "" then
+                disable(instance, "activate", "unexpected_staticdata")
+                return
+            end
+            apply_initial_motion(instance)
+            return
+        end
+
+        if not activation_time_is_valid(dtime_s) then
+            if type(staticdata) == "string" and staticdata ~= "" then
+                instance.last_serialized = staticdata
+            end
+            instance.persistence_locked = true
+            disable(instance, "activate", "restore_failure")
+            return
+        end
+        if staticdata == nil or staticdata == "" then
+            apply_initial_motion(instance)
+            return
+        end
+
+        if type(staticdata) == "string" then
+            instance.last_serialized = staticdata
+        end
+        local snapshot = instance.persistence:restore(staticdata)
+        if not snapshot then
+            instance.persistence_locked = true
+            disable(instance, "activate", "restore_failure")
+            return
+        end
+        instance.fixed_accumulator = snapshot.fixed_accumulator
+        instance.state = snapshot.state
+        instance.state_elapsed = snapshot.state_elapsed
+    end
+
+    local function save_instance(instance)
+        if instance.persistence_locked then
+            return instance.last_serialized
+        end
+        local serialized = instance.persistence:serialize({
+            fixed_accumulator = instance.fixed_accumulator,
+            state = instance.state,
+            state_elapsed = instance.state_elapsed,
+        })
+        if not serialized then
+            instance.persistence_locked = true
+            disable(instance, "save", "save_failure")
+            return instance.last_serialized
+        end
+        instance.last_serialized = serialized
+        return serialized
     end
 
     local function copy_command(command, definition)
@@ -318,10 +381,10 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
         for key, value in next, definition.properties do
             initial_properties[key] = value
         end
-        initial_properties.static_save = false
-        return {
+        initial_properties.static_save = definition.persistence_adapter ~= nil
+        local prototype = {
             initial_properties = initial_properties,
-            on_activate = function(self, staticdata)
+            on_activate = function(self, staticdata, dtime_s)
                 local instance = create_instance(
                     owner,
                     entity_name,
@@ -329,7 +392,7 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
                     rawget(self, "object")
                 )
                 rawset(self, "_easier_controller_state", instance)
-                activate_instance(instance, staticdata)
+                activate_instance(instance, staticdata, dtime_s)
             end,
             on_deactivate = function(self)
                 local instance = rawget(self, "_easier_controller_state")
@@ -345,6 +408,16 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
                 end
             end,
         }
+        if definition.persistence_adapter then
+            prototype.get_staticdata = function(self)
+                local instance = rawget(self, "_easier_controller_state")
+                if not instance then
+                    return definition.persistence_adapter:initial_serialized()
+                end
+                return save_instance(instance)
+            end
+        end
+        return prototype
     end
 
     return controller_runtime

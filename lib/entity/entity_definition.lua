@@ -3,6 +3,7 @@ local ALLOWED_FIELDS = {
     initial_acceleration = true,
     initial_state = true,
     initial_velocity = true,
+    persistence = true,
     properties = true,
     states = true,
 }
@@ -13,6 +14,8 @@ local MINIMUM_FIXED_INTERVAL = 1 / 120
 local MAXIMUM_FIXED_INTERVAL = 1
 local DEFAULT_MAXIMUM_SUBSTEPS = 4
 local MAXIMUM_FIXED_SUBSTEPS = 8
+local MAXIMUM_PERSISTENCE_REVISION = 32
+local MAXIMUM_PERSISTENCE_SCHEMA_BYTES = 64
 local ZERO_VECTOR = { x = 0, y = 0, z = 0 }
 
 return function(diagnostics, definition_copy, motion_vector)
@@ -60,8 +63,8 @@ return function(diagnostics, definition_copy, motion_vector)
                     "E_ARGUMENT_VALUE",
                     consumer,
                     "definition[key]",
-                    "initial_state, states, properties, initial_velocity, or " ..
-                        "initial_acceleration",
+                    "fixed_step, initial_acceleration, initial_state, " ..
+                        "initial_velocity, persistence, properties, or states",
                     key
                 )
             end
@@ -118,7 +121,7 @@ return function(diagnostics, definition_copy, motion_vector)
                 "E_ARGUMENT_VALUE",
                 consumer,
                 "definition.properties.static_save",
-                "omitted because entity controllers are session-only",
+                "omitted because entity controllers own persistence",
                 rawget(copy, "static_save")
             )
         end
@@ -324,6 +327,142 @@ return function(diagnostics, definition_copy, motion_vector)
         }
     end
 
+    local function copy_persistence(consumer, definition)
+        local value = rawget(definition, "persistence")
+        if value == nil then
+            return nil
+        end
+        if type(value) ~= "table" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence",
+                "plain persistence configuration",
+                value
+            )
+        end
+        if getmetatable(value) ~= nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence",
+                "table without metatable",
+                value
+            )
+        end
+        for key in next, value do
+            if key ~= "migrations" and key ~= "revision" and key ~= "schema" then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.persistence[key]",
+                    "migrations, revision, or schema",
+                    key
+                )
+            end
+        end
+
+        local schema = rawget(value, "schema")
+        if type(schema) ~= "string" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence.schema",
+                "1 to 64 byte lowercase identifier",
+                schema
+            )
+        end
+        if schema == "" or #schema > MAXIMUM_PERSISTENCE_SCHEMA_BYTES or
+            string.match(schema, "^[a-z][a-z0-9_.:-]*$") == nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence.schema",
+                "1 to 64 byte lowercase identifier",
+                schema
+            )
+        end
+
+        local revision = rawget(value, "revision")
+        if type(revision) ~= "number" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence.revision",
+                "integer from 1 through 32",
+                revision
+            )
+        end
+        if not finite_number(revision) or revision ~= math.floor(revision) or
+            revision < 1 or revision > MAXIMUM_PERSISTENCE_REVISION then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence.revision",
+                "integer from 1 through 32",
+                revision
+            )
+        end
+
+        local supplied_migrations = rawget(value, "migrations")
+        if supplied_migrations == nil then
+            supplied_migrations = {}
+        end
+        if type(supplied_migrations) ~= "table" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence.migrations",
+                "plain complete prior-revision map",
+                supplied_migrations
+            )
+        end
+        if getmetatable(supplied_migrations) ~= nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence.migrations",
+                "table without metatable",
+                supplied_migrations
+            )
+        end
+
+        local migrations = {}
+        for source_revision, migration in next, supplied_migrations do
+            if type(source_revision) ~= "number" or
+                source_revision ~= math.floor(source_revision) or
+                source_revision < 1 or source_revision >= revision or
+                type(migration) ~= "function" then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.persistence.migrations[key]",
+                    "one function for every integer revision before current",
+                    source_revision
+                )
+            end
+            migrations[source_revision] = migration
+        end
+        for source_revision = 1, revision - 1 do
+            if migrations[source_revision] == nil then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.persistence.migrations[" ..
+                        source_revision .. "]",
+                    "migration function",
+                    nil
+                )
+            end
+        end
+
+        return {
+            migrations = migrations,
+            revision = revision,
+            schema = schema,
+        }
+    end
+
     function entity_definition.build(consumer, definition)
         validate_root(consumer, definition)
         local properties = copy_properties(consumer, definition)
@@ -343,6 +482,7 @@ return function(diagnostics, definition_copy, motion_vector)
                 definition,
                 "initial_velocity"
             ),
+            persistence = copy_persistence(consumer, definition),
             properties = properties,
             state_names = state_names,
             states = states,
