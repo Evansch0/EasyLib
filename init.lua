@@ -63,6 +63,28 @@ local player_profile_registry = load_module(
     player_profile_runtime,
     read_only
 )
+local player_control_definition = load_module(
+    "lib/physics/player_control_definition.lua"
+)(diagnostics)
+local player_control_runtime = load_module(
+    "lib/physics/player_control_runtime.lua"
+)(
+    engine,
+    player_lifecycle
+)
+local player_control_registry = load_module(
+    "lib/physics/player_control_registry.lua"
+)(
+    engine,
+    diagnostics,
+    player_control_definition,
+    player_control_runtime,
+    read_only
+)
+local player_registry = load_module("lib/physics/player_registry.lua")(
+    player_profile_registry,
+    player_control_registry
+)
 local node_definition = load_module("lib/content/node_definition.lua")(
     diagnostics,
     definition_copy
@@ -120,7 +142,7 @@ local context_factory = load_module("lib/api/context.lua")(
     node_registry,
     screen_registry,
     crate_registry,
-    player_profile_registry,
+    player_registry,
     entity_registry
 )
 local context_registry = load_module("lib/foundation/context_registry.lua")(

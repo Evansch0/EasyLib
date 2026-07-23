@@ -24,6 +24,7 @@ package neither contains nor depends on client-side code.
 - protected persistent storage crates with typed rename UI,
 - typed formspec views and bounded player sessions,
 - composable player physics profiles with removable lifecycle tokens,
+- explicit active-player controls with copied edges and bounded combined impulses,
 - collision-aware physical entity controllers with optional bounded fixed logical
   cadence and opt-in versioned persistence,
 - read-only public handles and stable, payload-safe diagnostics.
