@@ -1,13 +1,21 @@
 local ALLOWED_FIELDS = {
+    fixed_step = true,
     initial_acceleration = true,
     initial_state = true,
     initial_velocity = true,
+    persistence = true,
     properties = true,
     states = true,
 }
 
 local MAXIMUM_STATE_COUNT = 64
 local MAXIMUM_STATE_NAME_BYTES = 64
+local MINIMUM_FIXED_INTERVAL = 1 / 120
+local MAXIMUM_FIXED_INTERVAL = 1
+local DEFAULT_MAXIMUM_SUBSTEPS = 4
+local MAXIMUM_FIXED_SUBSTEPS = 8
+local MAXIMUM_PERSISTENCE_REVISION = 32
+local MAXIMUM_PERSISTENCE_SCHEMA_BYTES = 64
 local ZERO_VECTOR = { x = 0, y = 0, z = 0 }
 
 return function(diagnostics, definition_copy, motion_vector)
@@ -55,8 +63,8 @@ return function(diagnostics, definition_copy, motion_vector)
                     "E_ARGUMENT_VALUE",
                     consumer,
                     "definition[key]",
-                    "initial_state, states, properties, initial_velocity, or " ..
-                        "initial_acceleration",
+                    "fixed_step, initial_acceleration, initial_state, " ..
+                        "initial_velocity, persistence, properties, or states",
                     key
                 )
             end
@@ -113,7 +121,7 @@ return function(diagnostics, definition_copy, motion_vector)
                 "E_ARGUMENT_VALUE",
                 consumer,
                 "definition.properties.static_save",
-                "omitted because entity controllers are session-only",
+                "omitted because entity controllers own persistence",
                 rawget(copy, "static_save")
             )
         end
@@ -224,6 +232,237 @@ return function(diagnostics, definition_copy, motion_vector)
         return copy
     end
 
+    local function finite_number(value)
+        return type(value) == "number" and
+            value == value and
+            value ~= math.huge and
+            value ~= -math.huge
+    end
+
+    local function copy_fixed_step(consumer, definition)
+        local value = rawget(definition, "fixed_step")
+        if value == nil then
+            return nil
+        end
+        if type(value) ~= "table" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.fixed_step",
+                "plain fixed-step configuration",
+                value
+            )
+        end
+        if getmetatable(value) ~= nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.fixed_step",
+                "table without metatable",
+                value
+            )
+        end
+        for key in next, value do
+            if key ~= "interval" and key ~= "max_substeps" then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.fixed_step[key]",
+                    "interval or max_substeps",
+                    key
+                )
+            end
+        end
+
+        local interval = rawget(value, "interval")
+        if type(interval) ~= "number" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.fixed_step.interval",
+                "finite number from 1/120 through 1",
+                interval
+            )
+        end
+        if not finite_number(interval) or
+            interval < MINIMUM_FIXED_INTERVAL or
+            interval > MAXIMUM_FIXED_INTERVAL then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.fixed_step.interval",
+                "finite number from 1/120 through 1",
+                interval
+            )
+        end
+
+        local max_substeps = rawget(value, "max_substeps")
+        if max_substeps == nil then
+            max_substeps = DEFAULT_MAXIMUM_SUBSTEPS
+        end
+        if type(max_substeps) ~= "number" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.fixed_step.max_substeps",
+                "integer from 1 through 8",
+                max_substeps
+            )
+        end
+        if not finite_number(max_substeps) or
+            max_substeps ~= math.floor(max_substeps) or
+            max_substeps < 1 or max_substeps > MAXIMUM_FIXED_SUBSTEPS then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.fixed_step.max_substeps",
+                "integer from 1 through 8",
+                max_substeps
+            )
+        end
+
+        return {
+            interval = interval,
+            max_substeps = max_substeps,
+        }
+    end
+
+    local function copy_persistence(consumer, definition)
+        local value = rawget(definition, "persistence")
+        if value == nil then
+            return nil
+        end
+        if type(value) ~= "table" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence",
+                "plain persistence configuration",
+                value
+            )
+        end
+        if getmetatable(value) ~= nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence",
+                "table without metatable",
+                value
+            )
+        end
+        for key in next, value do
+            if key ~= "migrations" and key ~= "revision" and key ~= "schema" then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.persistence[key]",
+                    "migrations, revision, or schema",
+                    key
+                )
+            end
+        end
+
+        local schema = rawget(value, "schema")
+        if type(schema) ~= "string" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence.schema",
+                "1 to 64 byte lowercase identifier",
+                schema
+            )
+        end
+        if schema == "" or #schema > MAXIMUM_PERSISTENCE_SCHEMA_BYTES or
+            string.match(schema, "^[a-z][a-z0-9_.:-]*$") == nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence.schema",
+                "1 to 64 byte lowercase identifier",
+                schema
+            )
+        end
+
+        local revision = rawget(value, "revision")
+        if type(revision) ~= "number" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence.revision",
+                "integer from 1 through 32",
+                revision
+            )
+        end
+        if not finite_number(revision) or revision ~= math.floor(revision) or
+            revision < 1 or revision > MAXIMUM_PERSISTENCE_REVISION then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence.revision",
+                "integer from 1 through 32",
+                revision
+            )
+        end
+
+        local supplied_migrations = rawget(value, "migrations")
+        if supplied_migrations == nil then
+            supplied_migrations = {}
+        end
+        if type(supplied_migrations) ~= "table" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.persistence.migrations",
+                "plain complete prior-revision map",
+                supplied_migrations
+            )
+        end
+        if getmetatable(supplied_migrations) ~= nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.persistence.migrations",
+                "table without metatable",
+                supplied_migrations
+            )
+        end
+
+        local migrations = {}
+        for source_revision, migration in next, supplied_migrations do
+            if type(source_revision) ~= "number" or
+                source_revision ~= math.floor(source_revision) or
+                source_revision < 1 or source_revision >= revision or
+                type(migration) ~= "function" then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.persistence.migrations[key]",
+                    "one function for every integer revision before current",
+                    source_revision
+                )
+            end
+            migrations[source_revision] = migration
+        end
+        for source_revision = 1, revision - 1 do
+            if migrations[source_revision] == nil then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.persistence.migrations[" ..
+                        source_revision .. "]",
+                    "migration function",
+                    nil
+                )
+            end
+        end
+
+        return {
+            migrations = migrations,
+            revision = revision,
+            schema = schema,
+        }
+    end
+
     function entity_definition.build(consumer, definition)
         validate_root(consumer, definition)
         local properties = copy_properties(consumer, definition)
@@ -231,6 +470,7 @@ return function(diagnostics, definition_copy, motion_vector)
         local initial_state = copy_initial_state(consumer, definition, states)
 
         return {
+            fixed_step = copy_fixed_step(consumer, definition),
             initial_acceleration = copy_initial_vector(
                 consumer,
                 definition,
@@ -242,6 +482,7 @@ return function(diagnostics, definition_copy, motion_vector)
                 definition,
                 "initial_velocity"
             ),
+            persistence = copy_persistence(consumer, definition),
             properties = properties,
             state_names = state_names,
             states = states,

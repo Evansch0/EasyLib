@@ -8,7 +8,7 @@ local COMMAND_FIELDS = {
     velocity = true,
 }
 
-return function(core, motion_vector, collision_snapshot)
+return function(core, motion_vector, collision_snapshot, fixed_step)
     local controller_runtime = {}
 
     local function call_method(object, method_name, argument)
@@ -67,24 +67,26 @@ return function(core, motion_vector, collision_snapshot)
     end
 
     local function create_instance(owner, entity_name, definition, object)
+        local persistence = definition.persistence_adapter
         return {
             active = true,
             definition = definition,
             entity_name = entity_name,
             object = object,
             owner = owner,
+            fixed_accumulator = 0,
+            last_serialized = persistence and
+                persistence:initial_serialized() or nil,
+            pending_movement = collision_snapshot.empty(false),
+            persistence = persistence,
+            persistence_locked = false,
             reported = false,
             state = definition.initial_state,
             state_elapsed = 0,
         }
     end
 
-    local function activate_instance(instance, staticdata)
-        if staticdata ~= nil and staticdata ~= "" then
-            disable(instance, "activate", "unexpected_staticdata")
-            return
-        end
-
+    local function apply_initial_motion(instance)
         local acceleration = read_vector(instance.object, "get_acceleration")
         local velocity = read_vector(instance.object, "get_velocity")
         if not acceleration or not velocity then
@@ -113,6 +115,69 @@ return function(core, motion_vector, collision_snapshot)
         ) then
             disable(instance, "activate", "motion_write_failure")
         end
+    end
+
+    local function activation_time_is_valid(dtime_s)
+        return type(dtime_s) == "number" and
+            dtime_s == dtime_s and
+            dtime_s ~= math.huge and
+            dtime_s ~= -math.huge and
+            dtime_s >= 0
+    end
+
+    local function activate_instance(instance, staticdata, dtime_s)
+        if instance.persistence == nil then
+            if staticdata ~= nil and staticdata ~= "" then
+                disable(instance, "activate", "unexpected_staticdata")
+                return
+            end
+            apply_initial_motion(instance)
+            return
+        end
+
+        if not activation_time_is_valid(dtime_s) then
+            if type(staticdata) == "string" and staticdata ~= "" then
+                instance.last_serialized = staticdata
+            end
+            instance.persistence_locked = true
+            disable(instance, "activate", "restore_failure")
+            return
+        end
+        if staticdata == nil or staticdata == "" then
+            apply_initial_motion(instance)
+            return
+        end
+
+        if type(staticdata) == "string" then
+            instance.last_serialized = staticdata
+        end
+        local snapshot = instance.persistence:restore(staticdata)
+        if not snapshot then
+            instance.persistence_locked = true
+            disable(instance, "activate", "restore_failure")
+            return
+        end
+        instance.fixed_accumulator = snapshot.fixed_accumulator
+        instance.state = snapshot.state
+        instance.state_elapsed = snapshot.state_elapsed
+    end
+
+    local function save_instance(instance)
+        if instance.persistence_locked then
+            return instance.last_serialized
+        end
+        local serialized = instance.persistence:serialize({
+            fixed_accumulator = instance.fixed_accumulator,
+            state = instance.state,
+            state_elapsed = instance.state_elapsed,
+        })
+        if not serialized then
+            instance.persistence_locked = true
+            disable(instance, "save", "save_failure")
+            return instance.last_serialized
+        end
+        instance.last_serialized = serialized
+        return serialized
     end
 
     local function copy_command(command, definition)
@@ -208,6 +273,89 @@ return function(core, motion_vector, collision_snapshot)
         return true
     end
 
+    local function dispatch_handler(
+        instance,
+        effective_time,
+        dropped_time,
+        movement
+    )
+        local frame = read_motion_frame(
+            instance,
+            effective_time,
+            dropped_time,
+            movement
+        )
+        if not frame then
+            disable(instance, "step", "object_read_failure")
+            return false
+        end
+
+        local handler = rawget(instance.definition.states, instance.state)
+        local called, command = pcall(handler, frame)
+        if not called then
+            disable(instance, "step", "handler_failure")
+            return false
+        end
+
+        local copied_command = copy_command(command, instance.definition)
+        if not copied_command then
+            disable(instance, "step", "invalid_command")
+            return false
+        end
+        if not apply_command(instance, frame, copied_command) then
+            disable(instance, "step", "motion_write_failure")
+            return false
+        end
+        return true
+    end
+
+    local function step_native(instance, dtime, movement)
+        local effective_time = math.min(dtime, MAXIMUM_STEP_TIME)
+        local dropped_time = math.min(
+            MAXIMUM_ELAPSED_TIME,
+            dtime - effective_time
+        )
+        dispatch_handler(instance, effective_time, dropped_time, movement)
+    end
+
+    local function step_fixed(instance, dtime, movement)
+        local calculation = fixed_step and fixed_step.calculate(
+            instance.definition.fixed_step,
+            instance.fixed_accumulator,
+            dtime
+        )
+        if not calculation then
+            disable(instance, "step", "invalid_step_time")
+            return
+        end
+
+        instance.fixed_accumulator = calculation.remainder
+        collision_snapshot.merge(instance.pending_movement, movement)
+        if calculation.substeps == 0 then
+            return
+        end
+
+        local fresh_movement = instance.pending_movement
+        fresh_movement.fresh = true
+        instance.pending_movement = collision_snapshot.empty(false)
+        for index = 1, calculation.substeps do
+            local substep_movement = collision_snapshot.empty(false)
+            local dropped_time = 0
+            if index == 1 then
+                substep_movement = fresh_movement
+                dropped_time = calculation.dropped_time
+            end
+            if not dispatch_handler(
+                instance,
+                instance.definition.fixed_step.interval,
+                dropped_time,
+                substep_movement
+            ) then
+                return
+            end
+        end
+    end
+
     local function step_instance(instance, dtime, moveresult)
         if type(dtime) ~= "number" or dtime ~= dtime or
             dtime == math.huge or dtime == -math.huge or dtime < 0 then
@@ -221,36 +369,10 @@ return function(core, motion_vector, collision_snapshot)
             return
         end
 
-        local effective_time = math.min(dtime, MAXIMUM_STEP_TIME)
-        local dropped_time = math.min(
-            MAXIMUM_ELAPSED_TIME,
-            dtime - effective_time
-        )
-        local frame = read_motion_frame(
-            instance,
-            effective_time,
-            dropped_time,
-            movement
-        )
-        if not frame then
-            disable(instance, "step", "object_read_failure")
-            return
-        end
-
-        local handler = rawget(instance.definition.states, instance.state)
-        local called, command = pcall(handler, frame)
-        if not called then
-            disable(instance, "step", "handler_failure")
-            return
-        end
-
-        local copied_command = copy_command(command, instance.definition)
-        if not copied_command then
-            disable(instance, "step", "invalid_command")
-            return
-        end
-        if not apply_command(instance, frame, copied_command) then
-            disable(instance, "step", "motion_write_failure")
+        if instance.definition.fixed_step then
+            step_fixed(instance, dtime, movement)
+        else
+            step_native(instance, dtime, movement)
         end
     end
 
@@ -259,10 +381,10 @@ return function(core, motion_vector, collision_snapshot)
         for key, value in next, definition.properties do
             initial_properties[key] = value
         end
-        initial_properties.static_save = false
-        return {
+        initial_properties.static_save = definition.persistence_adapter ~= nil
+        local prototype = {
             initial_properties = initial_properties,
-            on_activate = function(self, staticdata)
+            on_activate = function(self, staticdata, dtime_s)
                 local instance = create_instance(
                     owner,
                     entity_name,
@@ -270,7 +392,7 @@ return function(core, motion_vector, collision_snapshot)
                     rawget(self, "object")
                 )
                 rawset(self, "_easier_controller_state", instance)
-                activate_instance(instance, staticdata)
+                activate_instance(instance, staticdata, dtime_s)
             end,
             on_deactivate = function(self)
                 local instance = rawget(self, "_easier_controller_state")
@@ -286,6 +408,16 @@ return function(core, motion_vector, collision_snapshot)
                 end
             end,
         }
+        if definition.persistence_adapter then
+            prototype.get_staticdata = function(self)
+                local instance = rawget(self, "_easier_controller_state")
+                if not instance then
+                    return definition.persistence_adapter:initial_serialized()
+                end
+                return save_instance(instance)
+            end
+        end
+        return prototype
     end
 
     return controller_runtime

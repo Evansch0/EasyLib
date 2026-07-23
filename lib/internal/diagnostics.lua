@@ -12,6 +12,7 @@ local VALID_CODES = {
     E_OWNER_CONFLICT = true,
     E_PHYSICS_LIMIT = true,
     E_PHYSICS_UPDATE = true,
+    E_PLAYER_CONTROL_RUNTIME = true,
     E_READ_ONLY = true,
     E_REGISTRATION_LIMIT = true,
     E_SCREEN_CONFLICT = true,
