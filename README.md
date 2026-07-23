@@ -13,6 +13,10 @@ library targets Luanti 5.16.1 and the pinned current-master revision, uses publi
 server-side Lua APIs, works with mod security enabled, and remains compatible with
 Lua 5.1 and LuaJIT.
 
+Development remains server-first. After the server library milestones, EasyLib
+will add a separately installed optional client companion; the current server
+package neither contains nor depends on client-side code.
+
 ## What it provides
 
 - owner-bound mod contexts with explicit required and optional capabilities,
@@ -20,6 +24,7 @@ Lua 5.1 and LuaJIT.
 - protected persistent storage crates with typed rename UI,
 - typed formspec views and bounded player sessions,
 - composable player physics profiles with removable lifecycle tokens,
+- collision-aware, session-only physical entity controllers,
 - read-only public handles and stable, payload-safe diagnostics.
 
 Direct Luanti APIs remain available whenever a consumer needs behavior outside

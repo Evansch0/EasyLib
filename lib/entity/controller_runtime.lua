@@ -1,0 +1,292 @@
+local MAXIMUM_ELAPSED_TIME = 3600
+local MAXIMUM_STEP_TIME = 0.25
+local ZERO_VECTOR = { x = 0, y = 0, z = 0 }
+
+local COMMAND_FIELDS = {
+    acceleration = true,
+    state = true,
+    velocity = true,
+}
+
+return function(core, motion_vector, collision_snapshot)
+    local controller_runtime = {}
+
+    local function call_method(object, method_name, argument)
+        local found, method = pcall(function()
+            return object[method_name]
+        end)
+        if not found or type(method) ~= "function" then
+            return false
+        end
+        if argument == nil then
+            return pcall(method, object)
+        end
+        return pcall(method, object, argument)
+    end
+
+    local function read_vector(object, method_name)
+        local called, value = call_method(object, method_name)
+        if not called then
+            return nil
+        end
+        return motion_vector.copy_engine(value)
+    end
+
+    local function write_vector(object, method_name, value)
+        local called = call_method(object, method_name, value)
+        return called == true
+    end
+
+    local function best_effort_stop(object)
+        if object == nil then
+            return
+        end
+        write_vector(object, "set_acceleration", ZERO_VECTOR)
+        write_vector(object, "set_velocity", ZERO_VECTOR)
+    end
+
+    local function report_once(instance, stage, category)
+        if instance.reported then
+            return
+        end
+        instance.reported = true
+        local message = string.format(
+            "[easier E_ENTITY_RUNTIME] consumer=%s entity=%s stage=%s category=%s",
+            instance.owner,
+            instance.entity_name,
+            stage,
+            category
+        )
+        pcall(core.log, "error", message)
+    end
+
+    local function disable(instance, stage, category)
+        instance.active = false
+        report_once(instance, stage, category)
+        best_effort_stop(instance.object)
+    end
+
+    local function create_instance(owner, entity_name, definition, object)
+        return {
+            active = true,
+            definition = definition,
+            entity_name = entity_name,
+            object = object,
+            owner = owner,
+            reported = false,
+            state = definition.initial_state,
+            state_elapsed = 0,
+        }
+    end
+
+    local function activate_instance(instance, staticdata)
+        if staticdata ~= nil and staticdata ~= "" then
+            disable(instance, "activate", "unexpected_staticdata")
+            return
+        end
+
+        local acceleration = read_vector(instance.object, "get_acceleration")
+        local velocity = read_vector(instance.object, "get_velocity")
+        if not acceleration or not velocity then
+            disable(instance, "activate", "object_read_failure")
+            return
+        end
+
+        if not motion_vector.equal(
+            acceleration,
+            instance.definition.initial_acceleration
+        ) and not write_vector(
+            instance.object,
+            "set_acceleration",
+            instance.definition.initial_acceleration
+        ) then
+            disable(instance, "activate", "motion_write_failure")
+            return
+        end
+        if not motion_vector.equal(
+            velocity,
+            instance.definition.initial_velocity
+        ) and not write_vector(
+            instance.object,
+            "set_velocity",
+            instance.definition.initial_velocity
+        ) then
+            disable(instance, "activate", "motion_write_failure")
+        end
+    end
+
+    local function copy_command(command, definition)
+        if command == nil then
+            return {}
+        end
+        if type(command) ~= "table" or getmetatable(command) ~= nil then
+            return nil
+        end
+
+        local field_count = 0
+        for key in next, command do
+            field_count = field_count + 1
+            if field_count > 3 or type(key) ~= "string" or
+                not COMMAND_FIELDS[key] then
+                return nil
+            end
+        end
+
+        local copy = {}
+        local requested_state = rawget(command, "state")
+        if requested_state ~= nil then
+            if type(requested_state) ~= "string" or
+                rawget(definition.states, requested_state) == nil then
+                return nil
+            end
+            copy.state = requested_state
+        end
+
+        for _, field in ipairs({ "acceleration", "velocity" }) do
+            local value = rawget(command, field)
+            if value ~= nil then
+                local vector = motion_vector.copy(value)
+                if not vector then
+                    return nil
+                end
+                copy[field] = vector
+            end
+        end
+        return copy
+    end
+
+    local function read_motion_frame(instance, effective_time, dropped_time, movement)
+        local position = read_vector(instance.object, "get_pos")
+        local velocity = read_vector(instance.object, "get_velocity")
+        local acceleration = read_vector(instance.object, "get_acceleration")
+        if not position or not velocity or not acceleration then
+            return nil
+        end
+
+        instance.state_elapsed = math.min(
+            MAXIMUM_ELAPSED_TIME,
+            instance.state_elapsed + effective_time
+        )
+        return {
+            acceleration = acceleration,
+            dtime = effective_time,
+            dropped_time = dropped_time,
+            movement = movement,
+            position = position,
+            state = instance.state,
+            state_elapsed = instance.state_elapsed,
+            velocity = velocity,
+        }
+    end
+
+    local function apply_command(instance, frame, command)
+        if command.acceleration and not motion_vector.equal(
+            command.acceleration,
+            frame.acceleration
+        ) and not write_vector(
+            instance.object,
+            "set_acceleration",
+            command.acceleration
+        ) then
+            return false
+        end
+        if command.velocity and not motion_vector.equal(
+            command.velocity,
+            frame.velocity
+        ) and not write_vector(
+            instance.object,
+            "set_velocity",
+            command.velocity
+        ) then
+            return false
+        end
+
+        if command.state and command.state ~= instance.state then
+            instance.state = command.state
+            instance.state_elapsed = 0
+        end
+        return true
+    end
+
+    local function step_instance(instance, dtime, moveresult)
+        if type(dtime) ~= "number" or dtime ~= dtime or
+            dtime == math.huge or dtime == -math.huge or dtime < 0 then
+            disable(instance, "step", "invalid_step_time")
+            return
+        end
+
+        local movement = collision_snapshot.copy(moveresult)
+        if not movement then
+            disable(instance, "step", "collision_data_failure")
+            return
+        end
+
+        local effective_time = math.min(dtime, MAXIMUM_STEP_TIME)
+        local dropped_time = math.min(
+            MAXIMUM_ELAPSED_TIME,
+            dtime - effective_time
+        )
+        local frame = read_motion_frame(
+            instance,
+            effective_time,
+            dropped_time,
+            movement
+        )
+        if not frame then
+            disable(instance, "step", "object_read_failure")
+            return
+        end
+
+        local handler = rawget(instance.definition.states, instance.state)
+        local called, command = pcall(handler, frame)
+        if not called then
+            disable(instance, "step", "handler_failure")
+            return
+        end
+
+        local copied_command = copy_command(command, instance.definition)
+        if not copied_command then
+            disable(instance, "step", "invalid_command")
+            return
+        end
+        if not apply_command(instance, frame, copied_command) then
+            disable(instance, "step", "motion_write_failure")
+        end
+    end
+
+    function controller_runtime.create_prototype(owner, entity_name, definition)
+        local initial_properties = {}
+        for key, value in next, definition.properties do
+            initial_properties[key] = value
+        end
+        initial_properties.static_save = false
+        return {
+            initial_properties = initial_properties,
+            on_activate = function(self, staticdata)
+                local instance = create_instance(
+                    owner,
+                    entity_name,
+                    definition,
+                    rawget(self, "object")
+                )
+                rawset(self, "_easier_controller_state", instance)
+                activate_instance(instance, staticdata)
+            end,
+            on_deactivate = function(self)
+                local instance = rawget(self, "_easier_controller_state")
+                if instance then
+                    instance.active = false
+                    rawset(self, "_easier_controller_state", nil)
+                end
+            end,
+            on_step = function(self, dtime, moveresult)
+                local instance = rawget(self, "_easier_controller_state")
+                if instance and instance.active then
+                    step_instance(instance, dtime, moveresult)
+                end
+            end,
+        }
+    end
+
+    return controller_runtime
+end

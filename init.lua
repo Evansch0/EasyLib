@@ -13,6 +13,28 @@ local capabilities = load_module("lib/internal/capabilities.lua")(
 )
 local read_only = load_module("lib/internal/read_only.lua")(diagnostics)
 local definition_copy = load_module("lib/internal/definition_copy.lua")
+local motion_vector = load_module("lib/entity/motion_vector.lua")
+local collision_snapshot = load_module("lib/entity/collision_snapshot.lua")(
+    motion_vector
+)
+local entity_definition = load_module("lib/entity/entity_definition.lua")(
+    diagnostics,
+    definition_copy,
+    motion_vector
+)
+local controller_runtime = load_module("lib/entity/controller_runtime.lua")(
+    engine,
+    motion_vector,
+    collision_snapshot
+)
+local entity_registry = load_module("lib/entity/entity_registry.lua")(
+    engine,
+    diagnostics,
+    entity_definition,
+    controller_runtime,
+    motion_vector,
+    read_only
+)
 local player_lifecycle = load_module("lib/internal/player_lifecycle.lua")(engine)
 local player_profile_definition = load_module(
     "lib/physics/player_profile_definition.lua"
@@ -92,7 +114,8 @@ local context_factory = load_module("lib/api/context.lua")(
     node_registry,
     screen_registry,
     crate_registry,
-    player_profile_registry
+    player_profile_registry,
+    entity_registry
 )
 local context_registry = load_module("lib/foundation/context_registry.lua")(
     engine,
