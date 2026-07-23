@@ -8,6 +8,7 @@ return function(
     controller_runtime,
     motion_vector,
     read_only,
+    controller_persistence,
     options
 )
     options = options or {}
@@ -103,6 +104,46 @@ return function(
         return owner .. ":" .. short_name
     end
 
+    local function prepare_persistence(owner, definition)
+        if definition.persistence == nil then
+            return
+        end
+        if type(controller_persistence) ~= "table" or
+            type(controller_persistence.create) ~= "function" or
+            type(core.parse_json) ~= "function" or
+            type(core.write_json) ~= "function" then
+            raise(
+                "E_UNSUPPORTED_CAPABILITY",
+                owner,
+                "mod.entities.register",
+                "core.entity_staticdata_json",
+                "working JSON parser and writer for persistent entities",
+                controller_persistence
+            )
+        end
+
+        local created, adapter, problem = pcall(
+            controller_persistence.create,
+            definition.persistence,
+            definition.states,
+            definition.fixed_step,
+            definition.initial_state,
+            core.parse_json,
+            core.write_json
+        )
+        if not created or adapter == nil then
+            raise(
+                "E_UNSUPPORTED_CAPABILITY",
+                owner,
+                "mod.entities.register",
+                "core.entity_staticdata_json",
+                "working bounded JSON codec for persistent entities",
+                problem
+            )
+        end
+        definition.persistence_adapter = adapter
+    end
+
     local function public_entity_type(owner, full_name, prototype)
         local source = {}
 
@@ -190,6 +231,7 @@ return function(
             end
 
             local owned = entity_definition.build(owner, definition)
+            prepare_persistence(owner, owned)
             local prototype = controller_runtime.create_prototype(
                 owner,
                 full_name,
