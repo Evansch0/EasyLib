@@ -3,6 +3,17 @@ local MAXIMUM_COLLISIONS = 64
 return function(motion_vector)
     local collision_snapshot = {}
 
+    function collision_snapshot.empty(fresh)
+        return {
+            collides = false,
+            collisions = {},
+            collisions_truncated = false,
+            fresh = fresh == true,
+            standing_on_object = false,
+            touching_ground = false,
+        }
+    end
+
     local function copy_vector(value)
         local copy = motion_vector.copy_engine(value)
         if not copy then
@@ -110,13 +121,32 @@ return function(motion_vector)
             end
         end
 
-        return {
-            collides = collides,
-            collisions = copied_collisions,
-            collisions_truncated = truncated,
-            standing_on_object = standing_on_object,
-            touching_ground = touching_ground,
-        }
+        local copy = collision_snapshot.empty(true)
+        copy.collides = collides
+        copy.collisions = copied_collisions
+        copy.collisions_truncated = truncated
+        copy.standing_on_object = standing_on_object
+        copy.touching_ground = touching_ground
+        return copy
+    end
+
+    function collision_snapshot.merge(pending, movement)
+        pending.collides = pending.collides or movement.collides
+        pending.standing_on_object = pending.standing_on_object or
+            movement.standing_on_object
+        pending.touching_ground = pending.touching_ground or
+            movement.touching_ground
+        pending.collisions_truncated = pending.collisions_truncated or
+            movement.collisions_truncated
+
+        for _, collision in ipairs(movement.collisions) do
+            if #pending.collisions >= MAXIMUM_COLLISIONS then
+                pending.collisions_truncated = true
+            else
+                pending.collisions[#pending.collisions + 1] = collision
+            end
+        end
+        return pending
     end
 
     return collision_snapshot

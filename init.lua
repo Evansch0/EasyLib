@@ -14,6 +14,7 @@ local capabilities = load_module("lib/internal/capabilities.lua")(
 local read_only = load_module("lib/internal/read_only.lua")(diagnostics)
 local definition_copy = load_module("lib/internal/definition_copy.lua")
 local motion_vector = load_module("lib/entity/motion_vector.lua")
+local fixed_step = load_module("lib/entity/fixed_step.lua")
 local collision_snapshot = load_module("lib/entity/collision_snapshot.lua")(
     motion_vector
 )
@@ -25,7 +26,8 @@ local entity_definition = load_module("lib/entity/entity_definition.lua")(
 local controller_runtime = load_module("lib/entity/controller_runtime.lua")(
     engine,
     motion_vector,
-    collision_snapshot
+    collision_snapshot,
+    fixed_step
 )
 local entity_registry = load_module("lib/entity/entity_registry.lua")(
     engine,

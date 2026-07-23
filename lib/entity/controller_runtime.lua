@@ -8,7 +8,7 @@ local COMMAND_FIELDS = {
     velocity = true,
 }
 
-return function(core, motion_vector, collision_snapshot)
+return function(core, motion_vector, collision_snapshot, fixed_step)
     local controller_runtime = {}
 
     local function call_method(object, method_name, argument)
@@ -73,6 +73,8 @@ return function(core, motion_vector, collision_snapshot)
             entity_name = entity_name,
             object = object,
             owner = owner,
+            fixed_accumulator = 0,
+            pending_movement = collision_snapshot.empty(false),
             reported = false,
             state = definition.initial_state,
             state_elapsed = 0,
@@ -208,6 +210,89 @@ return function(core, motion_vector, collision_snapshot)
         return true
     end
 
+    local function dispatch_handler(
+        instance,
+        effective_time,
+        dropped_time,
+        movement
+    )
+        local frame = read_motion_frame(
+            instance,
+            effective_time,
+            dropped_time,
+            movement
+        )
+        if not frame then
+            disable(instance, "step", "object_read_failure")
+            return false
+        end
+
+        local handler = rawget(instance.definition.states, instance.state)
+        local called, command = pcall(handler, frame)
+        if not called then
+            disable(instance, "step", "handler_failure")
+            return false
+        end
+
+        local copied_command = copy_command(command, instance.definition)
+        if not copied_command then
+            disable(instance, "step", "invalid_command")
+            return false
+        end
+        if not apply_command(instance, frame, copied_command) then
+            disable(instance, "step", "motion_write_failure")
+            return false
+        end
+        return true
+    end
+
+    local function step_native(instance, dtime, movement)
+        local effective_time = math.min(dtime, MAXIMUM_STEP_TIME)
+        local dropped_time = math.min(
+            MAXIMUM_ELAPSED_TIME,
+            dtime - effective_time
+        )
+        dispatch_handler(instance, effective_time, dropped_time, movement)
+    end
+
+    local function step_fixed(instance, dtime, movement)
+        local calculation = fixed_step and fixed_step.calculate(
+            instance.definition.fixed_step,
+            instance.fixed_accumulator,
+            dtime
+        )
+        if not calculation then
+            disable(instance, "step", "invalid_step_time")
+            return
+        end
+
+        instance.fixed_accumulator = calculation.remainder
+        collision_snapshot.merge(instance.pending_movement, movement)
+        if calculation.substeps == 0 then
+            return
+        end
+
+        local fresh_movement = instance.pending_movement
+        fresh_movement.fresh = true
+        instance.pending_movement = collision_snapshot.empty(false)
+        for index = 1, calculation.substeps do
+            local substep_movement = collision_snapshot.empty(false)
+            local dropped_time = 0
+            if index == 1 then
+                substep_movement = fresh_movement
+                dropped_time = calculation.dropped_time
+            end
+            if not dispatch_handler(
+                instance,
+                instance.definition.fixed_step.interval,
+                dropped_time,
+                substep_movement
+            ) then
+                return
+            end
+        end
+    end
+
     local function step_instance(instance, dtime, moveresult)
         if type(dtime) ~= "number" or dtime ~= dtime or
             dtime == math.huge or dtime == -math.huge or dtime < 0 then
@@ -221,36 +306,10 @@ return function(core, motion_vector, collision_snapshot)
             return
         end
 
-        local effective_time = math.min(dtime, MAXIMUM_STEP_TIME)
-        local dropped_time = math.min(
-            MAXIMUM_ELAPSED_TIME,
-            dtime - effective_time
-        )
-        local frame = read_motion_frame(
-            instance,
-            effective_time,
-            dropped_time,
-            movement
-        )
-        if not frame then
-            disable(instance, "step", "object_read_failure")
-            return
-        end
-
-        local handler = rawget(instance.definition.states, instance.state)
-        local called, command = pcall(handler, frame)
-        if not called then
-            disable(instance, "step", "handler_failure")
-            return
-        end
-
-        local copied_command = copy_command(command, instance.definition)
-        if not copied_command then
-            disable(instance, "step", "invalid_command")
-            return
-        end
-        if not apply_command(instance, frame, copied_command) then
-            disable(instance, "step", "motion_write_failure")
+        if instance.definition.fixed_step then
+            step_fixed(instance, dtime, movement)
+        else
+            step_native(instance, dtime, movement)
         end
     end
 

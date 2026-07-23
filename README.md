@@ -24,7 +24,8 @@ package neither contains nor depends on client-side code.
 - protected persistent storage crates with typed rename UI,
 - typed formspec views and bounded player sessions,
 - composable player physics profiles with removable lifecycle tokens,
-- collision-aware, session-only physical entity controllers,
+- collision-aware, session-only physical entity controllers with optional bounded
+  fixed logical cadence,
 - read-only public handles and stable, payload-safe diagnostics.
 
 Direct Luanti APIs remain available whenever a consumer needs behavior outside

@@ -1,4 +1,5 @@
 local ALLOWED_FIELDS = {
+    fixed_step = true,
     initial_acceleration = true,
     initial_state = true,
     initial_velocity = true,
@@ -8,6 +9,10 @@ local ALLOWED_FIELDS = {
 
 local MAXIMUM_STATE_COUNT = 64
 local MAXIMUM_STATE_NAME_BYTES = 64
+local MINIMUM_FIXED_INTERVAL = 1 / 120
+local MAXIMUM_FIXED_INTERVAL = 1
+local DEFAULT_MAXIMUM_SUBSTEPS = 4
+local MAXIMUM_FIXED_SUBSTEPS = 8
 local ZERO_VECTOR = { x = 0, y = 0, z = 0 }
 
 return function(diagnostics, definition_copy, motion_vector)
@@ -224,6 +229,101 @@ return function(diagnostics, definition_copy, motion_vector)
         return copy
     end
 
+    local function finite_number(value)
+        return type(value) == "number" and
+            value == value and
+            value ~= math.huge and
+            value ~= -math.huge
+    end
+
+    local function copy_fixed_step(consumer, definition)
+        local value = rawget(definition, "fixed_step")
+        if value == nil then
+            return nil
+        end
+        if type(value) ~= "table" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.fixed_step",
+                "plain fixed-step configuration",
+                value
+            )
+        end
+        if getmetatable(value) ~= nil then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.fixed_step",
+                "table without metatable",
+                value
+            )
+        end
+        for key in next, value do
+            if key ~= "interval" and key ~= "max_substeps" then
+                raise(
+                    "E_ARGUMENT_VALUE",
+                    consumer,
+                    "definition.fixed_step[key]",
+                    "interval or max_substeps",
+                    key
+                )
+            end
+        end
+
+        local interval = rawget(value, "interval")
+        if type(interval) ~= "number" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.fixed_step.interval",
+                "finite number from 1/120 through 1",
+                interval
+            )
+        end
+        if not finite_number(interval) or
+            interval < MINIMUM_FIXED_INTERVAL or
+            interval > MAXIMUM_FIXED_INTERVAL then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.fixed_step.interval",
+                "finite number from 1/120 through 1",
+                interval
+            )
+        end
+
+        local max_substeps = rawget(value, "max_substeps")
+        if max_substeps == nil then
+            max_substeps = DEFAULT_MAXIMUM_SUBSTEPS
+        end
+        if type(max_substeps) ~= "number" then
+            raise(
+                "E_ARGUMENT_TYPE",
+                consumer,
+                "definition.fixed_step.max_substeps",
+                "integer from 1 through 8",
+                max_substeps
+            )
+        end
+        if not finite_number(max_substeps) or
+            max_substeps ~= math.floor(max_substeps) or
+            max_substeps < 1 or max_substeps > MAXIMUM_FIXED_SUBSTEPS then
+            raise(
+                "E_ARGUMENT_VALUE",
+                consumer,
+                "definition.fixed_step.max_substeps",
+                "integer from 1 through 8",
+                max_substeps
+            )
+        end
+
+        return {
+            interval = interval,
+            max_substeps = max_substeps,
+        }
+    end
+
     function entity_definition.build(consumer, definition)
         validate_root(consumer, definition)
         local properties = copy_properties(consumer, definition)
@@ -231,6 +331,7 @@ return function(diagnostics, definition_copy, motion_vector)
         local initial_state = copy_initial_state(consumer, definition, states)
 
         return {
+            fixed_step = copy_fixed_step(consumer, definition),
             initial_acceleration = copy_initial_vector(
                 consumer,
                 definition,
