@@ -161,6 +161,25 @@ local screen_registry = load_module("lib/ui/screen_registry.lua")(
     session_router,
     read_only
 )
+local status_definition = load_module("lib/ui/status_definition.lua")(
+    diagnostics
+)
+local status_runtime = load_module("lib/ui/status_runtime.lua")(
+    engine,
+    status_definition,
+    player_lifecycle
+)
+local status_registry = load_module("lib/ui/status_registry.lua")(
+    engine,
+    diagnostics,
+    status_definition,
+    status_runtime,
+    read_only
+)
+local ui_registry = load_module("lib/ui/ui_registry.lua")(
+    screen_registry,
+    status_registry
+)
 local access_policy = load_module("lib/world/access_policy.lua")(engine)
 local node_state_store = load_module("lib/world/node_state_store.lua")(
     engine,
@@ -185,7 +204,7 @@ local crate_registry = load_module("lib/content/crate_registry.lua")(
 )
 local context_factory = load_module("lib/api/context.lua")(
     node_registry,
-    screen_registry,
+    ui_registry,
     crate_registry,
     player_registry,
     entity_registry

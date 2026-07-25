@@ -23,6 +23,7 @@ package neither contains nor depends on client-side code.
 - validated, namespaced node definitions,
 - protected persistent storage crates with typed rename UI,
 - typed formspec views and bounded player sessions,
+- owned text status indicators with explicit HUD reconciliation and safe removal,
 - composable player physics profiles with removable lifecycle tokens,
 - explicit active-player controls with copied edges and bounded combined impulses,
 - static environmental player volumes with inclusive sampled membership and
@@ -81,6 +82,28 @@ mod.physics.players.volume({
 
 The context validates the loading mod's identity and requested capabilities.
 Definitions are copied and checked before they cross the engine boundary.
+
+## Show a text status
+
+Define a style during load, then show and update it for an exact connected
+player:
+
+```lua
+local objective = mod.ui.status({
+    position = { x = 0.5, y = 0.08 },
+    color = 0x00FFFF,
+    style = 1,
+})
+
+local indicator = objective.show(player, "Objective ready")
+indicator.set("Objective active")
+indicator.remove()
+```
+
+EasyLib tracks a private owner marker, verifies it before every HUD mutation,
+repairs missing or drifted owned state on explicit calls, and never changes a
+recycled foreign ID. Active state is server-side lifecycle state, not proof that
+the client rendered the element.
 
 ## Compose entity behavior
 
