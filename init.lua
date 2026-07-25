@@ -148,10 +148,19 @@ local node_registry = load_module("lib/content/node_registry.lua")(
 local craftitem_definition = load_module(
     "lib/content/craftitem_definition.lua"
 )(diagnostics, content_definition)
+local recipe_definition = load_module(
+    "lib/content/recipe_definition.lua"
+)(diagnostics)
+local recipe_registry = load_module("lib/content/recipe_registry.lua")(
+    engine,
+    diagnostics,
+    recipe_definition
+)
 local item_registry = load_module("lib/content/item_registry.lua")(
     engine,
     diagnostics,
-    craftitem_definition
+    craftitem_definition,
+    recipe_registry
 )
 local session_data = load_module("lib/ui/session_data.lua")
 local view_factory = load_module("lib/ui/view_factory.lua")(diagnostics)

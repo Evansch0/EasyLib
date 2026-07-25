@@ -1,7 +1,7 @@
 local MAX_CRAFTITEMS_PER_OWNER = 4096
 local MAX_SHORT_NAME_BYTES = 64
 
-return function(core, diagnostics, craftitem_definition)
+return function(core, diagnostics, craftitem_definition, recipe_registry)
     local item_registry = {}
     local services_by_owner = {}
 
@@ -90,7 +90,10 @@ return function(core, diagnostics, craftitem_definition)
 
         local claimed_names = {}
         local registered_count = 0
-        local service = {}
+        local recipe_service = recipe_registry.for_owner(owner)
+        local service = {
+            shapeless = recipe_service.shapeless,
+        }
 
         -- @public mod.items.craftitem
         function service.craftitem(short_name, definition)
