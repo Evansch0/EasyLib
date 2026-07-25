@@ -59,7 +59,7 @@ local function empty_booleans()
     return result
 end
 
-return function(core, player_lifecycle, options)
+return function(core, player_lifecycle, globalstep_dispatcher, options)
     options = options or {}
     local active_limit = bounded_option(
         options,
@@ -431,20 +431,12 @@ return function(core, player_lifecycle, options)
         if started then
             return true
         end
-        if type(core.register_globalstep) ~= "function" then
-            return nil, problem(
-                "unsupported",
-                "core.register_globalstep",
-                "load-time globalstep registration"
-            )
-        end
-        local registered = pcall(core.register_globalstep, run_globalstep)
-        if not registered then
-            return nil, problem(
-                "engine_registration",
-                "core.register_globalstep",
-                "successful shared player-control callback registration"
-            )
+        local subscribed, subscribe_problem = globalstep_dispatcher.subscribe(
+            "player_controls",
+            run_globalstep
+        )
+        if not subscribed then
+            return nil, subscribe_problem
         end
         started = true
         return true

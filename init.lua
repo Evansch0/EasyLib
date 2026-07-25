@@ -44,6 +44,9 @@ local entity_registry = load_module("lib/entity/entity_registry.lua")(
     controller_persistence
 )
 local player_lifecycle = load_module("lib/internal/player_lifecycle.lua")(engine)
+local globalstep_dispatcher = load_module(
+    "lib/internal/globalstep_dispatcher.lua"
+)(engine)
 local player_profile_definition = load_module(
     "lib/physics/player_profile_definition.lua"
 )(diagnostics)
@@ -70,7 +73,8 @@ local player_control_runtime = load_module(
     "lib/physics/player_control_runtime.lua"
 )(
     engine,
-    player_lifecycle
+    player_lifecycle,
+    globalstep_dispatcher
 )
 local player_control_registry = load_module(
     "lib/physics/player_control_registry.lua"
@@ -81,9 +85,30 @@ local player_control_registry = load_module(
     player_control_runtime,
     read_only
 )
+local player_volume_definition = load_module(
+    "lib/physics/player_volume_definition.lua"
+)(diagnostics, player_profile_registry)
+local player_volume_runtime = load_module(
+    "lib/physics/player_volume_runtime.lua"
+)(
+    engine,
+    player_lifecycle,
+    globalstep_dispatcher,
+    player_profile_runtime
+)
+local player_volume_registry = load_module(
+    "lib/physics/player_volume_registry.lua"
+)(
+    engine,
+    diagnostics,
+    player_volume_definition,
+    player_volume_runtime,
+    read_only
+)
 local player_registry = load_module("lib/physics/player_registry.lua")(
     player_profile_registry,
-    player_control_registry
+    player_control_registry,
+    player_volume_registry
 )
 local node_definition = load_module("lib/content/node_definition.lua")(
     diagnostics,
