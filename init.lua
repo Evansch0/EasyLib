@@ -130,14 +130,28 @@ local player_registry = load_module("lib/physics/player_registry.lua")(
     player_control_registry,
     player_volume_registry
 )
-local node_definition = load_module("lib/content/node_definition.lua")(
+local content_definition = load_module(
+    "lib/content/content_definition.lua"
+)(
     diagnostics,
     definition_copy
+)
+local node_definition = load_module("lib/content/node_definition.lua")(
+    diagnostics,
+    content_definition
 )
 local node_registry = load_module("lib/content/node_registry.lua")(
     engine,
     diagnostics,
     node_definition
+)
+local craftitem_definition = load_module(
+    "lib/content/craftitem_definition.lua"
+)(diagnostics, content_definition)
+local item_registry = load_module("lib/content/item_registry.lua")(
+    engine,
+    diagnostics,
+    craftitem_definition
 )
 local session_data = load_module("lib/ui/session_data.lua")
 local view_factory = load_module("lib/ui/view_factory.lua")(diagnostics)
@@ -207,7 +221,8 @@ local context_factory = load_module("lib/api/context.lua")(
     ui_registry,
     crate_registry,
     player_registry,
-    entity_registry
+    entity_registry,
+    item_registry
 )
 local context_registry = load_module("lib/foundation/context_registry.lua")(
     engine,
