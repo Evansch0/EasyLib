@@ -22,6 +22,7 @@ package neither contains nor depends on client-side code.
 - owner-bound mod contexts with explicit required and optional capabilities,
 - validated, namespaced node definitions,
 - validated, visible owner-namespaced craftitem definitions,
+- validated permanent owner-bound shapeless recipes,
 - protected persistent storage crates with typed rename UI,
 - typed formspec views and bounded player sessions,
 - owned text status indicators with explicit HUD reconciliation and safe removal,
@@ -69,11 +70,22 @@ mod.nodes.register("block", {
     tiles = { "[fill:16x16:#6f4b2a" },
 })
 
+local fragment_name = mod.items.craftitem("fragment", {
+    description = "Recipe fragment",
+    inventory_image = "[fill:16x16:#c7d5e0",
+})
+
 local token_name = mod.items.craftitem("token", {
     description = "Validated token",
     inventory_image = "[fill:16x16:#47a3ff",
     groups = { token = 1 },
     stack_max = 16,
+})
+
+mod.items.shapeless({
+    output = token_name,
+    count = 2,
+    ingredients = { fragment_name, fragment_name },
 })
 
 local low_gravity = mod.physics.players.profile({
