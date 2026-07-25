@@ -25,6 +25,8 @@ package neither contains nor depends on client-side code.
 - typed formspec views and bounded player sessions,
 - composable player physics profiles with removable lifecycle tokens,
 - explicit active-player controls with copied edges and bounded combined impulses,
+- static environmental player volumes with inclusive sampled membership and
+  composable same-owner profiles,
 - collision-aware physical entity controllers with optional bounded fixed logical
   cadence and opt-in versioned persistence,
 - read-only public handles and stable, payload-safe diagnostics.
@@ -66,6 +68,12 @@ mod.nodes.register("block", {
 local low_gravity = mod.physics.players.profile({
     gravity = 0.35,
     jump = 1.4,
+})
+
+mod.physics.players.volume({
+    min = { x = -8, y = 0, z = -8 },
+    max = { x = 8, y = 12, z = 8 },
+    profile = low_gravity,
 })
 ```
 

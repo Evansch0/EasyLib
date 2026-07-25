@@ -12,6 +12,7 @@ return function(
 
     local profile_limit = options.profile_limit or DEFAULT_PROFILE_LIMIT
     local registry = {}
+    local profiles_by_handle = setmetatable({}, { __mode = "k" })
     local services_by_owner = {}
 
     local function raise(code, owner, operation, path, expected, received)
@@ -105,10 +106,15 @@ return function(
             return public_token(owner, internal_token)
         end
 
-        return read_only.freeze(source, {
+        local handle = read_only.freeze(source, {
             consumer = owner,
             path = "profile",
         })
+        profiles_by_handle[handle] = {
+            definition = definition,
+            owner = owner,
+        }
+        return handle
     end
 
     local function create_service(owner)
@@ -149,6 +155,14 @@ return function(
         local service = create_service(owner)
         services_by_owner[owner] = service
         return service
+    end
+
+    function registry.resolve(owner, handle)
+        local record = profiles_by_handle[handle]
+        if not record or record.owner ~= owner then
+            return nil
+        end
+        return record.definition
     end
 
     return registry
