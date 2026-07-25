@@ -1,7 +1,3 @@
-local MAX_DESCRIPTION_BYTES = 4096
-local MAX_GROUP_COUNT = 128
-local MAX_GROUP_NAME_BYTES = 128
-local MAX_GROUP_RATING = 32767
 local MAX_TILE_BYTES = 4096
 local MAX_TILE_COUNT = 6
 
@@ -12,7 +8,7 @@ local ALLOWED_FIELDS = {
     tiles = true,
 }
 
-return function(diagnostics, definition_copy)
+return function(diagnostics, content_definition)
     local node_definition = {}
 
     local function raise(code, consumer, operation, path, expected, received)
@@ -23,67 +19,6 @@ return function(diagnostics, definition_copy)
             expected = expected,
             received = received,
         }, 4)
-    end
-
-    local function validate_root(consumer, definition, operation)
-        if type(definition) ~= "table" then
-            raise(
-                "E_ARGUMENT_TYPE",
-                consumer,
-                operation,
-                "definition",
-                "plain table",
-                definition
-            )
-        end
-        if getmetatable(definition) ~= nil then
-            raise(
-                "E_ARGUMENT_VALUE",
-                consumer,
-                operation,
-                "definition",
-                "table without metatable",
-                definition
-            )
-        end
-
-        for key in next, definition do
-            if type(key) ~= "string" or not ALLOWED_FIELDS[key] then
-                raise(
-                    "E_ARGUMENT_VALUE",
-                    consumer,
-                    operation,
-                    "definition[key]",
-                    "description, tiles, groups, or raw",
-                    key
-                )
-            end
-        end
-    end
-
-    local function copy_description(consumer, definition, operation)
-        local description = rawget(definition, "description")
-        if type(description) ~= "string" then
-            raise(
-                "E_ARGUMENT_TYPE",
-                consumer,
-                operation,
-                "definition.description",
-                "string",
-                description
-            )
-        end
-        if description == "" or #description > MAX_DESCRIPTION_BYTES then
-            raise(
-                "E_ARGUMENT_VALUE",
-                consumer,
-                operation,
-                "definition.description",
-                "string from 1 through 4096 bytes",
-                description
-            )
-        end
-        return description
     end
 
     local function copy_tiles(consumer, definition, operation)
@@ -167,133 +102,28 @@ return function(diagnostics, definition_copy)
         return copy
     end
 
-    local function copy_groups(consumer, definition, operation)
-        local groups = rawget(definition, "groups")
-        if groups == nil then
-            return {}, 0
-        end
-        if type(groups) ~= "table" then
-            raise(
-                "E_ARGUMENT_TYPE",
-                consumer,
-                operation,
-                "definition.groups",
-                "plain string map",
-                groups
-            )
-        end
-        if getmetatable(groups) ~= nil then
-            raise(
-                "E_ARGUMENT_VALUE",
-                consumer,
-                operation,
-                "definition.groups",
-                "table without metatable",
-                groups
-            )
-        end
-
-        local keys = {}
-        for key in next, groups do
-            if type(key) ~= "string" or key == "" or
-                #key > MAX_GROUP_NAME_BYTES or
-                not string.match(key, "^[a-z0-9][a-z0-9_]*$") then
-                raise(
-                    "E_ARGUMENT_VALUE",
-                    consumer,
-                    operation,
-                    "definition.groups[key]",
-                    "1 to 128 byte lowercase group name",
-                    key
-                )
-            end
-            keys[#keys + 1] = key
-        end
-        if #keys > MAX_GROUP_COUNT then
-            raise(
-                "E_ARGUMENT_VALUE",
-                consumer,
-                operation,
-                "definition.groups",
-                "at most 128 group ratings",
-                groups
-            )
-        end
-        table.sort(keys)
-
-        local copy = {}
-        local copied_count = 0
-        for _, key in ipairs(keys) do
-            local rating = rawget(groups, key)
-            if type(rating) ~= "number" then
-                raise(
-                    "E_ARGUMENT_TYPE",
-                    consumer,
-                    operation,
-                    "definition.groups[value]",
-                    "integer rating",
-                    rating
-                )
-            end
-            if rating ~= rating or rating == math.huge or rating == -math.huge or
-                rating % 1 ~= 0 or math.abs(rating) > MAX_GROUP_RATING then
-                raise(
-                    "E_ARGUMENT_VALUE",
-                    consumer,
-                    operation,
-                    "definition.groups[value]",
-                    "integer from -32767 through 32767",
-                    rating
-                )
-            end
-            if rating ~= 0 then
-                copy[key] = rating
-                copied_count = copied_count + 1
-            end
-        end
-        return copy, copied_count
-    end
-
-    local function copy_raw(consumer, definition, reserved_entries, operation)
-        local raw = rawget(definition, "raw")
-        if raw == nil then
-            raw = {}
-        elseif type(raw) ~= "table" then
-            raise(
-                "E_ARGUMENT_TYPE",
-                consumer,
-                operation,
-                "definition.raw",
-                "plain table",
-                raw
-            )
-        end
-
-        local copy, copy_problem = definition_copy.copy_root(raw, reserved_entries)
-        if copy_problem then
-            raise(
-                "E_ARGUMENT_VALUE",
-                consumer,
-                operation,
-                copy_problem.path,
-                copy_problem.expected,
-                copy_problem.received
-            )
-        end
-        return copy
-    end
-
     function node_definition.build(consumer, definition, operation)
         operation = operation or "mod.nodes.register"
-        validate_root(consumer, definition, operation)
-        local description = copy_description(consumer, definition, operation)
+        content_definition.validate_root(
+            consumer,
+            definition,
+            operation,
+            ALLOWED_FIELDS,
+            "description, tiles, groups, or raw"
+        )
+        local description = content_definition.copy_required_string(
+            consumer,
+            definition,
+            operation,
+            "description"
+        )
         local tiles = copy_tiles(consumer, definition, operation)
-        local groups, group_count = copy_groups(
+        local groups, group_count = content_definition.copy_groups(
             consumer,
             definition,
             operation
         )
-        local raw = copy_raw(
+        local raw = content_definition.copy_raw(
             consumer,
             definition,
             4 + #tiles + group_count,
@@ -305,15 +135,7 @@ return function(diagnostics, definition_copy)
             groups = groups,
             tiles = tiles,
         }
-        local raw_keys = {}
-        for key in next, raw do
-            raw_keys[#raw_keys + 1] = key
-        end
-        table.sort(raw_keys)
-        for _, key in ipairs(raw_keys) do
-            engine_definition[key] = rawget(raw, key)
-        end
-        return engine_definition
+        return content_definition.merge_raw(engine_definition, raw)
     end
 
     return node_definition

@@ -21,6 +21,7 @@ package neither contains nor depends on client-side code.
 
 - owner-bound mod contexts with explicit required and optional capabilities,
 - validated, namespaced node definitions,
+- validated, visible owner-namespaced craftitem definitions,
 - protected persistent storage crates with typed rename UI,
 - typed formspec views and bounded player sessions,
 - owned text status indicators with explicit HUD reconciliation and safe removal,
@@ -66,6 +67,13 @@ local mod = easier.mod("example", {
 mod.nodes.register("block", {
     description = "Validated block",
     tiles = { "[fill:16x16:#6f4b2a" },
+})
+
+local token_name = mod.items.craftitem("token", {
+    description = "Validated token",
+    inventory_image = "[fill:16x16:#47a3ff",
+    groups = { token = 1 },
+    stack_max = 16,
 })
 
 local low_gravity = mod.physics.players.profile({

@@ -3,7 +3,8 @@ return function(
     ui_registry,
     crate_registry,
     player_registry,
-    entity_registry
+    entity_registry,
+    item_registry
 )
     local context_factory = {}
 
@@ -12,6 +13,7 @@ return function(
             capabilities = capabilities,
             crates = crate_registry.for_owner(owner),
             entities = entity_registry.for_owner(owner),
+            items = item_registry.for_owner(owner),
             name = owner,
             nodes = node_registry.for_owner(owner),
             physics = player_registry.for_owner(owner),
