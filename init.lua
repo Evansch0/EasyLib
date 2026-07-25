@@ -16,6 +16,24 @@ local definition_copy = load_module("lib/internal/definition_copy.lua")
 local state_shape = load_module("lib/internal/state_shape.lua")
 local state_codec = load_module("lib/internal/state_codec.lua")(state_shape)
 local motion_vector = load_module("lib/entity/motion_vector.lua")
+local entity_command = load_module("lib/entity/entity_command.lua")(motion_vector)
+local controller_frame = load_module("lib/entity/controller_frame.lua")(
+    motion_vector
+)
+local component_definition = load_module(
+    "lib/entity/component_definition.lua"
+)(diagnostics)
+local component_composer = load_module("lib/entity/component_composer.lua")(
+    controller_frame,
+    entity_command
+)
+local component_registry = load_module("lib/entity/component_registry.lua")(
+    engine,
+    diagnostics,
+    component_definition,
+    component_composer,
+    read_only
+)
 local fixed_step = load_module("lib/entity/fixed_step.lua")
 local collision_snapshot = load_module("lib/entity/collision_snapshot.lua")(
     motion_vector
@@ -32,7 +50,8 @@ local controller_runtime = load_module("lib/entity/controller_runtime.lua")(
     engine,
     motion_vector,
     collision_snapshot,
-    fixed_step
+    fixed_step,
+    entity_command
 )
 local entity_registry = load_module("lib/entity/entity_registry.lua")(
     engine,
@@ -41,7 +60,8 @@ local entity_registry = load_module("lib/entity/entity_registry.lua")(
     controller_runtime,
     motion_vector,
     read_only,
-    controller_persistence
+    controller_persistence,
+    component_registry
 )
 local player_lifecycle = load_module("lib/internal/player_lifecycle.lua")(engine)
 local globalstep_dispatcher = load_module(
