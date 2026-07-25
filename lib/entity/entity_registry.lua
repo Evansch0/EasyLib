@@ -9,6 +9,7 @@ return function(
     motion_vector,
     read_only,
     controller_persistence,
+    component_registry,
     options
 )
     options = options or {}
@@ -198,7 +199,11 @@ return function(
     local function create_service(owner)
         local claimed_names = {}
         local registered_count = 0
-        local service = {}
+        local component_service = component_registry.for_owner(owner)
+        local service = {
+            component = component_service.component,
+            compose = component_service.compose,
+        }
 
         -- @public mod.entities.register
         function service.register(short_name, definition)

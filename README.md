@@ -29,6 +29,8 @@ package neither contains nor depends on client-side code.
   composable same-owner profiles,
 - collision-aware physical entity controllers with optional bounded fixed logical
   cadence and opt-in versioned persistence,
+- reusable owner-bound entity behavior components with explicit ordered
+  composition and isolated controller frames,
 - read-only public handles and stable, payload-safe diagnostics.
 
 Direct Luanti APIs remain available whenever a consumer needs behavior outside
@@ -79,6 +81,39 @@ mod.physics.players.volume({
 
 The context validates the loading mod's identity and requested capabilities.
 Definitions are copied and checked before they cross the engine boundary.
+
+## Compose entity behavior
+
+Create components during the consumer mod's load, then use the composed function
+as an ordinary entity state handler:
+
+```lua
+local cruise = mod.entities.component({
+    step = function(frame)
+        return {
+            velocity = { x = 1, y = frame.velocity.y, z = 0 },
+        }
+    end,
+})
+
+local stop_on_floor = mod.entities.component({
+    step = function(frame)
+        if frame.movement.fresh and frame.movement.touching_ground then
+            return {
+                state = "parked",
+                velocity = { x = 0, y = 0, z = 0 },
+            }
+        end
+    end,
+})
+
+local moving = mod.entities.compose({ cruise, stop_on_floor })
+```
+
+A composition accepts one through eight distinct same-owner handles. Components
+run in declared order, each receives a separate copy of the original frame, and
+the later component replaces an earlier value only when both return the same
+command field.
 
 ## Documentation
 

@@ -2,13 +2,13 @@ local MAXIMUM_ELAPSED_TIME = 3600
 local MAXIMUM_STEP_TIME = 0.25
 local ZERO_VECTOR = { x = 0, y = 0, z = 0 }
 
-local COMMAND_FIELDS = {
-    acceleration = true,
-    state = true,
-    velocity = true,
-}
-
-return function(core, motion_vector, collision_snapshot, fixed_step)
+return function(
+    core,
+    motion_vector,
+    collision_snapshot,
+    fixed_step,
+    entity_command
+)
     local controller_runtime = {}
 
     local function call_method(object, method_name, argument)
@@ -180,46 +180,6 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
         return serialized
     end
 
-    local function copy_command(command, definition)
-        if command == nil then
-            return {}
-        end
-        if type(command) ~= "table" or getmetatable(command) ~= nil then
-            return nil
-        end
-
-        local field_count = 0
-        for key in next, command do
-            field_count = field_count + 1
-            if field_count > 3 or type(key) ~= "string" or
-                not COMMAND_FIELDS[key] then
-                return nil
-            end
-        end
-
-        local copy = {}
-        local requested_state = rawget(command, "state")
-        if requested_state ~= nil then
-            if type(requested_state) ~= "string" or
-                rawget(definition.states, requested_state) == nil then
-                return nil
-            end
-            copy.state = requested_state
-        end
-
-        for _, field in ipairs({ "acceleration", "velocity" }) do
-            local value = rawget(command, field)
-            if value ~= nil then
-                local vector = motion_vector.copy(value)
-                if not vector then
-                    return nil
-                end
-                copy[field] = vector
-            end
-        end
-        return copy
-    end
-
     local function read_motion_frame(instance, effective_time, dropped_time, movement)
         local position = read_vector(instance.object, "get_pos")
         local velocity = read_vector(instance.object, "get_velocity")
@@ -297,7 +257,10 @@ return function(core, motion_vector, collision_snapshot, fixed_step)
             return false
         end
 
-        local copied_command = copy_command(command, instance.definition)
+        local copied_command = entity_command.copy_for_states(
+            command,
+            instance.definition.states
+        )
         if not copied_command then
             disable(instance, "step", "invalid_command")
             return false
